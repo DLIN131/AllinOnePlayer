@@ -8,7 +8,9 @@ import 'package:allinoneplayer/core/sources/comic_common.dart';
 import 'package:allinoneplayer/core/sources/jm.dart';
 import 'package:allinoneplayer/core/sources/tsr.dart';
 import 'package:allinoneplayer/core/sources/va.dart';
+import 'package:allinoneplayer/core/sources/vb.dart';
 import 'package:allinoneplayer/core/updater.dart';
+import 'package:allinoneplayer/core/util.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -75,6 +77,29 @@ void main() {
       expect(VaLookup.normalize('abcd-457-uncensored-leak'), 'ABCD-457');
       expect(VaLookup.normalize('abcd-359-chinese-subtitle'), 'ABCD-359');
       expect(VaLookup.parse('<main>0</main>', 'ZZZZ-999'), isEmpty);
+    });
+  });
+
+  group('vb', () {
+    // 影片頁讚好表單的格式（2026-11-30 從網站實際頁面整理，數值換掉）
+    String page(String user, String status) => '<div id="video-like-form-wrapper"><form id="video-like-form" action="https://example.com/like">'
+        '<input type="hidden" name="_token" value="tok"><input name="like-user-id" type="hidden" value="$user">'
+        '<input name="like-foreign-id" type="hidden" value="456"><input id="like-is-positive" name="like-is-positive" type="hidden" value="1">'
+        '<input name="like-status" type="hidden" value="$status"><input name="unlike-status" type="hidden" value="">'
+        '<button id="video-like-btn">讚</button></form></div>';
+
+    test('讚好表單：狀態和欄位', () {
+      final lf = VbSource().likeForm(parseHtml(page('123', '1')))!;
+      expect(lf.liked, true);
+      expect(lf.action, 'https://example.com/like');
+      expect(lf.fields, contains(('like-foreign-id', '456')));
+      expect(lf.fields, contains(('_token', 'tok')));
+      expect(VbSource().likeForm(parseHtml(page('123', '')))!.liked, false);
+    });
+
+    test('沒登入沒有讚好表單', () {
+      expect(VbSource().likeForm(parseHtml(page('', '1'))), isNull);
+      expect(VbSource().likeForm(parseHtml('<html></html>')), isNull);
     });
   });
 

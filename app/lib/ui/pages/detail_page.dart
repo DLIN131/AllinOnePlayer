@@ -11,6 +11,7 @@ import '../../core/site_fav.dart';
 import '../../core/source.dart';
 import '../../core/sources/comic_common.dart';
 import '../../core/sources/va.dart';
+import '../../core/sources/vb.dart';
 import '../../core/store.dart';
 import '../../core/util.dart';
 import '../nav.dart';
@@ -34,7 +35,7 @@ class _DetailPageState extends State<DetailPage> {
   Object? error;
   final _once = Once();
 
-  /// va：網站帳號收藏狀態（null = 沒登入或不知道）
+  /// va、vb：網站帳號收藏狀態（null = 沒登入或不知道；vb 的網站收藏 = 讚好）
   bool? siteSaved;
   List<(String, String)>? actresses;
 
@@ -59,6 +60,8 @@ class _DetailPageState extends State<DetailPage> {
   }
 
   void _afterLoad(Detail r) {
+    // vb：影片頁就帶讚好狀態；沒登入也顯示按鈕，按下去會請使用者登入
+    if (s.key == 'vb') setState(() => siteSaved = (r.extra['like'] as VbLike?)?.liked ?? false);
     if (s.key == 'va') {
       // 跟網站一樣：打開影片頁就通知網站（記觀看紀錄），順便拿有沒有收藏
       final id = r.extra['itemId'] as String?;
@@ -262,9 +265,9 @@ class _DetailPageState extends State<DetailPage> {
         icon: Icon(LucideIcons.heart, color: fav ? C.accent : null),
         label: Text(fav ? '已收藏' : '收藏'),
       ));
-      // 網站收藏按鈕：va（登入後）和漫畫站；vb 的清單要在網站上管理
-      if ((s.key == 'va' && Auth.accountName('va').isNotEmpty) || (s.isComic && s.hasAccount)) {
-        buttons.add(OutlinedButton.icon(onPressed: () => _siteFav(d), icon: const Icon(LucideIcons.bookmark), label: Text(s.key == 'va' && siteSaved == true ? '已在網站收藏' : '網站收藏')));
+      // 網站收藏按鈕：va（登入後）、vb（讚好）和漫畫站
+      if ((s.key == 'va' && Auth.accountName('va').isNotEmpty) || s.key == 'vb' || (s.isComic && s.hasAccount)) {
+        buttons.add(OutlinedButton.icon(onPressed: () => _siteFav(d), icon: const Icon(LucideIcons.bookmark), label: Text((s.key == 'va' || s.key == 'vb') && siteSaved == true ? '已在網站收藏' : '網站收藏')));
       }
       if (!Ui.tv) buttons.add(OutlinedButton.icon(onPressed: () => _download(d), icon: const Icon(LucideIcons.download), label: const Text('下載')));
       if (s.isComic) {
@@ -335,6 +338,11 @@ class _DetailPageState extends State<DetailPage> {
           await va.setSaved(id, on);
           setState(() => siteSaved = on);
           if (mounted) toast(context, on ? '已加到網站收藏' : '已從網站收藏移除');
+        case 'vb':
+          final on = await vb.setLiked(d, siteSaved != true);
+          if (!mounted) return;
+          setState(() => siteSaved = on);
+          toast(context, on ? '已加到網站收藏（H1 讚好的影片）' : '已從網站收藏移除（取消讚好）');
         case 'nh':
           final on = !(await nh.isFavorite(d.item.id));
           await nh.setFavorite(d.item.id, on);
@@ -357,7 +365,10 @@ class _DetailPageState extends State<DetailPage> {
       if (s.key == 'va') {
         toast(context, '請先到「我的」登入帳號');
       } else if (await confirm(context, '需要登入', e.message, ok: '登入')) {
+        if (!mounted) return;
         await loginSite(context, s.key);
+        // vb 的讚好表單在影片頁裡，登入後重新載入才拿得到
+        if (s.key == 'vb' && mounted) _load();
       }
     } on NetError catch (e) {
       if (mounted) toast(context, e.message);

@@ -16,7 +16,7 @@
 |---|---|---|---|---|
 | va | 影片 | HTML，有 Cloudflare → 隱藏 WebView | HLS；網址藏在 p,a,c,k,e,d 打包的 JS；CDN 要 Referer+Origin，Cronet 優先，403 重試，BucketPunish = 網站端壞掉 | 網站 JSON API：`POST /api/login`、`/saved` `/history`、`/api/items/<id>/save|view`、`DELETE /api/history`（WebView 內送，帶 XSRF） |
 | vx | （va 附屬） | 番號查女優的另一個站，一般 HTTP | — | — |
-| vb | 影片 | HTML，有 Cloudflare | 直連 MP4 多畫質，要 Referer；壞了自動降畫質 | 網站登入頁（有 reCAPTCHA，只能在 WebView 登入）；`/subscriptions`（訂閱內容）、`/playlists`（我的清單）沒登入會轉到 /login。清單頁的實際格式沒用真帳號驗證過 |
+| vb | 影片 | HTML，有 Cloudflare | 直連 MP4 多畫質，要 Referer；壞了自動降畫質 | 網站登入頁（有 reCAPTCHA，只能在 WebView 登入）；`/subscriptions`（訂閱內容）沒登入會轉到 /login，也用來確認登入。帳號頁在 `/user/<編號>/`：`likes`（讚好的影片，＝網站收藏）、`saves`（稍後觀看）、`playlists`（播放清單，格式未驗證）、`histories`；編號從 /subscriptions 的「個人中心」連結讀。作品頁「網站收藏」＝讚好：影片頁 `form#video-like-form`（`like-status` 1＝已讚好）整個表單 POST `/like`、`like-is-positive=1`、帶 `X-CSRF-TOKEN`，是切換；回傳 JSON `likeBtn` 是新表單。舊的 `/playlists` 現在一律 HTTP 500（2026-11-30，三個版本都改用上面的頁面） |
 | vc | 影片／劇集 | 頁面內嵌 SSR 資料（`Tsr` 解析，不執行 JS），一般 HTTP | HLS，清單與片段包在 PNG 裡（自訂區塊 0x726f5564，旗標 bit0 = zlib）→ 原生 `UnwrapDataSource` | 無 |
 | nh | 漫畫 | 官方 v2 API | 圖片直連 | `access_token` cookie → `Authorization: User`；401 時 `POST /auth/refresh` |
 | jm | 漫畫 | HTML，有 Cloudflare | 圖片切條倒置：段數 = md5(aid+檔名) 規則（`JmSource.segments`），閱讀時畫布還原、下載時 isolate 還原存 JPEG | 網站登入頁；收藏網址要帳號名稱（登入頁讀「看得到的」帳號欄）；同帳號只能一處登入 |
@@ -65,7 +65,12 @@
   影片：`registerMedia` 登記正在播放的影片要帶的標頭，播放期間頁面的影片／XHR 請求都補上（分段可能在別台主機），並把 CORS 改成允許（頁面是 file://）；
   下載在主程序直接帶標頭（`mediaFetch`）。`vh://` 協定代理有 PNG 包裝的串流。`registerSchemesAsPrivileged` 只能呼叫一次：vh 和 cbz 一起在 `fetcher.registerScheme`。
 - 長按預覽（`src/ui/preview.js`）：卡片按住滑鼠 0.45 秒（`dom.js` 的 `hooks.preview`），放開不算點擊；va 播 preview.mp4，其他播正片最低畫質跳著播，一律靜音。
-- Google 登入：各站 partition 對 `accounts.google.*` 改送 Firefox UA、拿掉 sec-ch-ua；登入視窗換網址時 `setUserAgent`，`login-preload.js` 藏 `navigator.userAgentData`（實測三者一致）。
+- Google 登入（`google-login.js`）：改報 Firefox 還是會在輸入帳號後被說「瀏覽器不安全」（Chromium 特徵藏不完）；
+  真的 Chrome 開著 `--remote-debugging-port` 也一樣被擋（實測），全新設定檔本身沒問題。所以：
+  登入視窗攔下轉到 `accounts.google.*` 的導覽／轉址（state 已記在 App 的 session），把那個 Google 網址交給電腦上的 Chrome（沒有就 Edge），專用設定檔 `userData/GoogleLogin`；
+  開瀏覽器時 `--host-resolver-rules=MAP <redirect_uri 的網域> 127.0.0.1:<埠>` 把網站網域導到 App 的本機 HTTPS 伺服器（每次產生的自簽 ECDSA 憑證，`--ignore-certificate-errors-spki-list` 只信任這一張）。
+  Google 轉回的回呼網址（帶 code、state）送到本機伺服器 → 關瀏覽器 → 在登入視窗載入回呼網址，由網站完成登入。瀏覽器 5 秒內就結束 = 交給了已開著的同設定檔視窗，提示使用者先關掉。
+  找不到瀏覽器時才退回舊做法：各站 partition 對 `accounts.google.*` 改送 Firefox UA、拿掉 sec-ch-ua，`login-preload.js` 藏 `navigator.userAgentData`。
 - IPC：`net:*`、`auth:*`（漫畫站開登入視窗；jm 可選擇讓程式記住密碼自動重登）、`cbz:*`（漫畫下載寫檔）、`vdl:*`（影片下載）、`lib:*`（書櫃）。
 - 頁面（`src/`，ES module，沒有框架）：`sources/*.js` 七個來源（格式跟 Dart 版相同）、`app.js` 左側選單＋頁面堆疊、`ui/player.js`（hls.js / <video>，鍵盤操作）、
   `ui/reader.js`（直向／翻頁、canvas 還原切條）、`comic-downloader.js`（逐張送主程序寫 CBZ）、`ui/dom.js` 元件。圖示是 Lucide 字型（跟手機版同一套）。

@@ -21,6 +21,7 @@ final Map<String, Source> sources = {
 Source src(String key) => sources[key]!;
 
 VaSource get va => sources['va'] as VaSource;
+VbSource get vb => sources['vb'] as VbSource;
 NhSource get nh => sources['nh'] as NhSource;
 JmSource get jm => sources['jm'] as JmSource;
 EhSource get eh => sources['eh'] as EhSource;

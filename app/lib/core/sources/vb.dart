@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:html/dom.dart' as dom;
 
 import '../model.dart';
@@ -5,6 +7,14 @@ import '../native.dart';
 import '../sites.dart';
 import '../source.dart';
 import '../util.dart';
+
+/// 影片頁的讚好表單：送到哪、整個表單的欄位、目前是否已讚好
+class VbLike {
+  final String action;
+  final List<(String, String)> fields;
+  final bool liked;
+  const VbLike(this.action, this.fields, this.liked);
+}
 
 /// vb：網站沒有 API，全部從 HTML 解析（有 Cloudflare，走隱藏 WebView）。影片是直連 MP4（多畫質），要帶 Referer。
 class VbSource extends Source {
@@ -22,16 +32,36 @@ class VbSource extends Source {
           FilterSpec('sort', '排序', [for (final s in sorts) (s, s)]),
         ]),
         const Section('subs', '訂閱內容'),
-        const Section('lists', '我的清單'),
+        const Section('likes', '讚好的影片'),
+        const Section('saves', '稍後觀看'),
       ];
 
   @override
   bool get hasAccount => true;
 
+  /// 帳號自己的頁面在 /user/<帳號編號>/…（讚好的影片 likes、稍後觀看 saves…）。
+  /// 編號從 /subscriptions 頁面上的「個人中心」連結讀，記在記憶體；被轉到登入頁時清掉（換帳號登入後重讀）。
+  /// 以前的 /playlists 現在不論有沒有登入都回 HTTP 500（2026-11-30 實測）。
+  String _userId = '';
+
+  Future<String> userPath(String sub) async {
+    if (_userId.isEmpty) {
+      final r = await Http.fetch(key, '/subscriptions');
+      if (isLoginPage(r.url, r.text)) throw LoginError(key, '還沒登入 ${Sites.label(key)}');
+      if (!r.ok) throw NetError(Http.errorText(r), r.status);
+      _userId = RegExp(r'/user/(\d+)').firstMatch(r.text)?.group(1) ?? '';
+      if (_userId.isEmpty) throw NetError('找不到帳號編號（網站可能改版）');
+    }
+    return '/user/$_userId/$sub';
+  }
+
   /// 要登入的頁面：沒登入網站會轉到 /login
   Future<PageResult> accountList(String path, int page) async {
     final r = await Http.fetch(key, '$path${path.contains('?') ? '&' : '?'}page=$page');
-    if (isLoginPage(r.url, r.text)) throw LoginError(key, '還沒登入 ${Sites.label(key)}');
+    if (isLoginPage(r.url, r.text)) {
+      _userId = '';
+      throw LoginError(key, '還沒登入 ${Sites.label(key)}');
+    }
     if (!r.ok) throw NetError(Http.errorText(r), r.status);
     final d = parseHtml(r.text);
     final items = parseCards(d.querySelectorAll('a[href*="watch?v="]'));
@@ -42,8 +72,9 @@ class VbSource extends Source {
   static bool isLoginPage(String url, String html) =>
       RegExp(r'/login(?:[/?#]|$)').hasMatch(url) || RegExp(r'<form[^>]+action="[^"]*/login"[\s\S]{0,3000}name="password"').hasMatch(html);
 
+  /// 「收藏」頁的網站收藏 = 讚好的影片
   @override
-  Future<PageResult> favorites(int page) => accountList('/playlists', page);
+  Future<PageResult> favorites(int page) async => accountList(await userPath('likes'), page);
 
   @override
   List<FilterSpec> get searchFilters => [
@@ -85,8 +116,11 @@ class VbSource extends Source {
 
   @override
   Future<PageResult> list(Map<String, String> params, int page) async {
-    if (params['section'] == 'subs') return accountList('/subscriptions', page);
-    if (params['section'] == 'lists' || params['section'] == 'fav') return accountList('/playlists', page);
+    final section = params['section'];
+    if (section == 'subs') return accountList('/subscriptions', page);
+    if (section == 'saves') return accountList(await userPath('saves'), page);
+    // lists：舊版的「我的清單」（以前存下來的頁面可能還是這個）
+    if (section == 'likes' || section == 'lists' || section == 'fav') return accountList(await userPath('likes'), page);
     final url = params['url'] ?? searchUrl(genre: params['genre'] ?? '', sort: params['sort'] ?? sorts.first);
     return _list(url, page);
   }
@@ -139,8 +173,49 @@ class VbSource extends Source {
       url: '$base/watch?v=${item.id}',
       extra: {
         'sources': [for (final q in qualities) ('${q}p', sources[q]!)],
+        'like': likeForm(d),
       },
     );
+  }
+
+  /// 影片頁的讚好表單（form#video-like-form）：網站收藏 = 讚好的影片。
+  /// 沒登入時沒有表單或 like-user-id 是空的 → null。like-status 是 1 代表已讚好。
+  VbLike? likeForm(dom.Document d) {
+    final f = d.querySelector('form#video-like-form');
+    if (f == null || (f.querySelector('[name="like-user-id"]')?.attributes['value'] ?? '').isEmpty) return null;
+    final action = abs(f.attributes['action'], base);
+    return VbLike(
+      action.isNotEmpty ? action : '$base/like',
+      [for (final i in f.querySelectorAll('input[name]')) (i.attributes['name']!, i.attributes['value'] ?? '')],
+      f.querySelector('[name="like-status"]')?.attributes['value'] == '1',
+    );
+  }
+
+  /// 加到／移出網站收藏（讚好）。網站的讚好按鈕是切換：照網站自己的程式送出整個表單、like-is-positive=1，
+  /// 已讚好的再送一次就是取消。回傳新的狀態，並把 d.extra['like'] 換成網站回傳的新表單（下次切換要用新的狀態和計數）。
+  Future<bool> setLiked(Detail d, bool on) async {
+    final lf = d.extra['like'] as VbLike?;
+    if (lf == null) throw LoginError(key, '還沒登入 ${Sites.label(key)}，登入後才能加到網站收藏');
+    if (lf.liked == on) return on;
+    final fields = [for (final f in lf.fields) (f.$1, f.$1 == 'like-is-positive' ? '1' : f.$2)];
+    final token = fields.firstWhere((f) => f.$1 == '_token', orElse: () => ('', '')).$2;
+    final r = await Http.fetch(key, lf.action, method: 'POST', body: Http.form(fields), web: true, headers: {
+      'Accept': 'application/json',
+      'X-Requested-With': 'XMLHttpRequest',
+      'X-CSRF-TOKEN': token,
+    });
+    // 419：頁面放太久，表單的 token 過期了
+    if (r.status == 419) throw NetError('頁面放太久了，請重新整理後再試');
+    if (r.status == 401 || isLoginPage(r.url, r.text)) throw LoginError(key, '還沒登入 ${Sites.label(key)}，登入後才能加到網站收藏');
+    if (!r.ok) throw NetError(Http.errorText(r), r.status);
+    VbLike? next;
+    try {
+      final j = jsonDecode(r.text) as Map;
+      next = likeForm(parseHtml('${j['likeBtn'] ?? ''}'));
+    } catch (_) {}
+    if (next == null) throw NetError('網站回應的格式看不懂（網站可能改版）');
+    d.extra['like'] = next;
+    return next.liked;
   }
 
   @override

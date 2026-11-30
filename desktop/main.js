@@ -1,6 +1,7 @@
 const { app, BrowserWindow, ipcMain, session, shell } = require('electron')
 const path = require('path')
 const fetcher = require('./fetcher')
+const googleLogin = require('./google-login')
 const downloads = require('./comic-downloads')
 const videoDownloads = require('./video-downloads')
 const updater = require('./updater')
@@ -118,6 +119,58 @@ function openSiteWindow(site, url, { login = false } = {}) {
     win.webContents.on('did-start-navigation', (d) => {
       if (d.isMainFrame) pickUa(d.url)
     })
+    // 用 Google 登入：Google 會擋內嵌瀏覽器，攔下轉到 Google 的那一下，改在電腦上的 Chrome／Edge 登入 Google，
+    // 登入完 Google 轉回網站的回呼網址由 App 接住，在這個視窗載入、由網站完成登入（見 google-login.js）。
+    // Google 的網址是這個視窗的 session 產生的（OAuth 的 state 記在這邊），所以回呼也一定要在這邊載入
+    let viaBrowser = false
+    let inApp = false
+    const showBanner = (text) =>
+      win.webContents
+        .executeJavaScript(
+          `(() => { let b = document.getElementById('__aio_banner'); if (!b) { b = document.createElement('div'); b.id = '__aio_banner';` +
+            `b.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.82);color:#fff;display:flex;align-items:center;justify-content:center;text-align:center;font:16px/1.7 sans-serif;padding:40px;white-space:pre-line';` +
+            `document.documentElement.append(b) } b.textContent = ${JSON.stringify(text)} })()`,
+        )
+        .catch(() => {})
+    const googleViaBrowser = (googleUrl) => {
+      if (viaBrowser) return
+      viaBrowser = true
+      showBanner('已經在瀏覽器開啟 Google 登入。\n請在那個視窗完成登入，完成後會自動回到這裡。\n\n（Google 不允許在 App 內直接登入）')
+      googleLogin.login(googleUrl).then((result) => {
+        viaBrowser = false
+        if (win.isDestroyed()) return
+        // 拿到回呼網址：在這個視窗載入，網站完成登入後下面的 did-navigate 會確認並關窗
+        // （登入成功時視窗會在載入途中被關掉，loadURL 會報 ERR_ABORTED，不用理）
+        if (typeof result === 'string' && result !== 'busy') return win.loadURL(result).catch(() => {})
+        if (result === null) {
+          // 找不到 Chrome／Edge：退回 App 內登入（改報 Firefox 的方式，可能會被 Google 擋）
+          inApp = true
+          return win.loadURL(googleUrl).catch(() => {})
+        }
+        if (result === 'busy') return showBanner('之前開的 Google 登入瀏覽器視窗還開著。\n請先把它關掉，再關掉這個視窗重新登入。')
+        win.webContents.reload()
+      })
+    }
+    if (login) {
+      win.webContents.on('will-navigate', (e, u) => {
+        const to = e.url || u
+        if (fetcher.isGoogleLogin(to) && !inApp) {
+          e.preventDefault()
+          googleViaBrowser(to)
+        }
+      })
+      // 網站的 /auth/google 會轉址到 Google：在轉址時攔下來
+      win.webContents.on('will-redirect', (e, u, _inPlace, isMainFrame) => {
+        const to = e.url || u
+        if ((e.isMainFrame ?? isMainFrame) && fetcher.isGoogleLogin(to) && !inApp) {
+          e.preventDefault()
+          googleViaBrowser(to)
+        }
+      })
+      win.on('closed', () => {
+        if (viaBrowser) googleLogin.cancel()
+      })
+    }
     // 網站彈出的新視窗（廣告）一律擋掉，站內連結在同一個視窗開
     win.webContents.setWindowOpenHandler(({ url: u }) => {
       if (fetcher.siteForUrl(u) === site) win.loadURL(u)

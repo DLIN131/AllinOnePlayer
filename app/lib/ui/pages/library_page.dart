@@ -209,18 +209,27 @@ class _SiteFavoritesState extends State<_SiteFavorites> {
           if (sites.isEmpty) return const EmptyView('還沒有登入任何網站。到「我的」登入後，網站帳號的收藏會出現在這裡', icon: LucideIcons.bookmark);
           return ListView(padding: EdgeInsets.only(bottom: Ui.gutter * 2), children: [
             for (final k in sites) ...[
-              _AccountShelf(k, k == 'va' ? '/saved' : null),
-              if (k == 'va') _AccountShelf(k, '/history'),
+              if (k == 'va') ...[
+                _AccountShelf(k, '收藏', const {'section': 'account', 'path': '/saved'}),
+                _AccountShelf(k, '觀看紀錄', const {'section': 'account', 'path': '/history'}),
+              ] else if (k == 'vb') ...[
+                // 跟 H1 自己的分頁一樣
+                _AccountShelf(k, '讚好的影片', const {'section': 'likes'}),
+                _AccountShelf(k, '稍後觀看', const {'section': 'saves'}),
+              ] else
+                _AccountShelf(k, '收藏', const {'section': 'fav'}),
             ],
           ]);
         },
       );
 }
 
+/// 網站收藏裡的一列。params 是該站 list() 用的參數：va 的帳號頁用網址（account + path）、fav 是網站收藏，其他照該站的分頁
 class _AccountShelf extends StatefulWidget {
   final String site;
-  final String? vaPath;
-  const _AccountShelf(this.site, this.vaPath);
+  final String label;
+  final Map<String, String> params;
+  const _AccountShelf(this.site, this.label, this.params);
   @override
   State<_AccountShelf> createState() => _AccountShelfState();
 }
@@ -228,11 +237,16 @@ class _AccountShelf extends StatefulWidget {
 class _AccountShelfState extends State<_AccountShelf> {
   late Future<PageResult> _f = _load();
 
-  Future<PageResult> _load() => widget.vaPath != null ? va.accountList(widget.vaPath!, 1) : src(widget.site).favorites(1);
+  Future<PageResult> _load() {
+    final p = widget.params;
+    if (p['section'] == 'account') return va.accountList(p['path']!, 1);
+    if (p['section'] == 'fav') return src(widget.site).favorites(1);
+    return src(widget.site).list(p, 1);
+  }
 
-  String get title => '${Sites.label(widget.site)}${widget.vaPath == '/history' ? ' 觀看紀錄' : ' 收藏'}';
+  String get title => '${Sites.label(widget.site)} ${widget.label}';
 
-  Link get link => widget.vaPath != null ? Link(widget.site, title, {'section': 'account', 'path': widget.vaPath!}) : Link(widget.site, title, const {'section': 'fav'});
+  Link get link => Link(widget.site, title, widget.params);
 
   @override
   Widget build(BuildContext context) => FutureBuilder<PageResult>(

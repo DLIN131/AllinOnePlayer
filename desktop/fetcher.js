@@ -355,8 +355,9 @@ async function checkAuth(site) {
     return who ? { loggedIn: true, name: who } : { loggedIn: false }
   }
   if (site === 'vb') {
-    // 要登入的頁面：沒登入會被轉到 /login
-    const r = await get('vb', '/playlists')
+    // 要登入的頁面：沒登入會被轉到 /login。
+    // 用 /subscriptions 不用 /playlists：/playlists 現在不論有沒有登入都回 HTTP 500（網站那邊壞了，2026-11-30 實測）
+    const r = await get('vb', '/subscriptions')
     if (!r.ok) return { loggedIn: false, error: r.error }
     // 被轉到登入頁：網址是 /login，或頁面上是登入表單
     const loginPage = /\/login(?:[/?#]|$)/.test(r.url || '') || /<form[^>]+action="[^"]*\/login"[\s\S]{0,3000}name="password"/.test(r.data)

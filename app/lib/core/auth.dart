@@ -70,8 +70,9 @@ class Auth {
           final m = RegExp(r'歡迎[：:,，\s]*(?:<[^>]+>)*\s*([^<\s]+)').firstMatch(r.text) ?? RegExp(r'class="[^"]*user_name[^"]*"[^>]*>\s*([^<]+)').firstMatch(r.text);
           return AuthState(true, name: m?.group(1)?.trim() ?? '');
         case 'vb':
-          // 要登入的頁面：沒登入會被轉到 /login
-          final r = await Http.fetch('vb', '/playlists');
+          // 要登入的頁面：沒登入會被轉到 /login。
+          // 用 /subscriptions 不用 /playlists：/playlists 現在不論有沒有登入都回 HTTP 500（網站那邊壞了，2026-11-30 實測）
+          final r = await Http.fetch('vb', '/subscriptions');
           if (VbSource.isLoginPage(r.url, r.text)) return const AuthState(false);
           if (!r.ok) return AuthState(false, error: Http.errorText(r));
           return const AuthState(true);

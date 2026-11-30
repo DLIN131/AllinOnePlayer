@@ -331,6 +331,11 @@ function detailPage(item) {
         const id = d.extra.itemId
         if (id) s.itemView(id).then((v) => ((siteSaved = v), render())).catch(() => {})
       }
+      // vb：影片頁就帶讚好狀態（網站收藏 = 讚好的影片）；沒登入也顯示按鈕，按下去會請使用者登入
+      if (s.key === 'vb') {
+        siteSaved = !!d.extra.like?.liked
+        render()
+      }
     } catch (e) {
       el.replaceChildren(errorView(e, load, { onLogin: loginSite }))
     }
@@ -352,7 +357,7 @@ function detailPage(item) {
       actions.append(btn(text, () => play(d, ep), { primary: true, icon: 'play' }))
     }
     actions.append(btn(fav ? '已收藏' : '收藏', () => (data.setFavorite(d.item, !fav), render()), { icon: 'heart', cls: fav ? 'faved' : '' }))
-    if (s.hasAccount && (s.kind === 'comic' || siteSaved != null)) actions.append(btn(s.key === 'va' && siteSaved ? '已在網站收藏' : '網站收藏', () => siteFav(d), { icon: 'bookmark' }))
+    if (s.hasAccount && (s.kind === 'comic' || siteSaved != null)) actions.append(btn((s.key === 'va' || s.key === 'vb') && siteSaved ? '已在網站收藏' : '網站收藏', () => siteFav(d), { icon: 'bookmark' }))
     actions.append(btn('下載', () => download(d), { icon: 'download' }))
     if (s.kind === 'comic') {
       actions.append(btn('各站搜同一本', () => push(searchPage(Query.cleanTitle(d.title), true)), { icon: 'search' }))
@@ -463,6 +468,10 @@ function detailPage(item) {
         siteSaved = on
         toast(on ? '已加到網站收藏' : '已從網站收藏移除')
         render()
+      } else if (s.key === 'vb') {
+        siteSaved = await s.setLiked(dd, !siteSaved)
+        toast(siteSaved ? '已加到網站收藏（H1 讚好的影片）' : '已從網站收藏移除（取消讚好）')
+        render()
       } else if (s.key === 'nh') {
         const on = !(await s.isFavorite(dd.item.id))
         await s.setFavorite(dd.item.id, on)
@@ -478,8 +487,11 @@ function detailPage(item) {
         toast(await siteFavSubmit(dd, f, choice))
       }
     } catch (e) {
-      if (e instanceof LoginError && (await confirmDialog('需要登入', e.message, '登入'))) loginSite(e.site)
-      else toast(e.message || String(e))
+      if (e instanceof LoginError && (await confirmDialog('需要登入', e.message, '登入'))) {
+        await loginSite(e.site)
+        // vb 的讚好表單在影片頁裡，登入後重新載入才拿得到
+        if (s.key === 'vb') load()
+      } else toast(e.message || String(e))
     }
   }
 
@@ -595,13 +607,19 @@ function siteFavorites() {
     el.replaceChildren()
     for (const [k, st] of logged) {
       if (k === 'jm' && st.name) src('jm').username = st.name
-      const rows = k === 'va' ? [['/saved', '收藏'], ['/history', '觀看紀錄']] : [[null, '收藏']]
-      for (const [path, t] of rows) {
+      // 每一列：[標題, 該站 list() 用的 params]；va 的帳號頁用網址、vb 跟 H1 自己的分頁一樣，其他站是網站收藏
+      const rows =
+        k === 'va'
+          ? [['收藏', { section: 'account', path: '/saved' }], ['觀看紀錄', { section: 'account', path: '/history' }]]
+          : k === 'vb'
+            ? [['讚好的影片', { section: 'likes' }], ['稍後觀看', { section: 'saves' }]]
+            : [['收藏', { section: 'fav' }]]
+      for (const [t, params] of rows) {
         const title = `${label(k)} ${t}`
         const holder = h('section.shelf', h('div.shelf-head', h('h2', title)), loading())
         el.append(holder)
-        const link = path ? { src: k, title, params: { section: 'account', path } } : { src: k, title, params: { section: 'fav' } }
-        ;(path ? src('va').accountList(path, 1) : src(k).favorites(1))
+        const link = { src: k, title, params }
+        ;(params.section === 'account' ? src('va').accountList(params.path, 1) : params.section === 'fav' ? src(k).favorites(1) : src(k).list(params, 1))
           .then((r) => (r.items.length ? holder.replaceWith(shelf(title, r.items, openItem, { onMore: () => push(listPage(link)) })) : holder.replaceChildren(h('div.shelf-head', h('h2', title)), h('p.muted.pad', '是空的'))))
           .catch((e) => holder.replaceChildren(h('div.shelf-head', h('h2', title)), errorView(e, () => {}, { compact: true, onLogin: loginSite })))
       }
