@@ -7,6 +7,7 @@ import 'package:crypto/crypto.dart';
 import 'store.dart';
 
 /// 開啟密碼：4 位數 PIN + 8 位數救援碼，兩個都只存 PBKDF2 雜湊（加鹽、一萬次）。
+/// 電視版第一次開 App 會請使用者設定（可以略過）；忘記密碼用救援碼重設。
 /// 連錯 5 次後鎖 30 秒，之後每次加倍，最多 15 分鐘（重開 App 也算）。App 在背景超過 60 秒回來要重新輸入。
 class PinLock {
   static final _store = Store.instance;
@@ -89,11 +90,8 @@ class PinLock {
 
   static bool check(String pin) => _verify(pin, 'pin', 'salt');
 
-  /// 用救援碼解鎖：成功後換一組新的救援碼（舊的作廢），回傳新碼
-  static String? recover(String code) {
-    if (!_verify(code, 'code', 'codeSalt')) return null;
-    return newRecoveryCode();
-  }
+  /// 忘記密碼：先確認救援碼，對了再讓使用者設新密碼（[setPin] 會一起換掉救援碼，舊的作廢）
+  static bool checkRecovery(String code) => _verify(code, 'code', 'codeSalt');
 
   static bool _verify(String secret, String field, String saltField) {
     if (lockedSeconds > 0) return false;
