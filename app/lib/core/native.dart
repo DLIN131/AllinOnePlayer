@@ -150,14 +150,26 @@ class Native {
 
   /// 開看得到的網頁（login / verify / browse），關閉後回傳登入頁上打的帳號（只有 JM 會記）
   static Future<String> openWeb({required String site, required String url, required String mode, String title = '', String prefill = ''}) async {
-    final r = await _ch.invokeMethod('openWeb', {'site': site, 'url': url, 'mode': mode, 'title': title, 'prefill': prefill}) as Map?;
+    final r = await _own(() => _ch.invokeMethod('openWeb', {'site': site, 'url': url, 'mode': mode, 'title': title, 'prefill': prefill})) as Map?;
     return r?['typed'] as String? ?? '';
+  }
+
+  /// 正在開 App 自己的畫面（播放器、網頁）：這時候主畫面被蓋住不算「離開 App」，回來不用重新輸入開啟密碼
+  static int ownActivity = 0;
+
+  static Future<T?> _own<T>(Future<T?> Function() f) async {
+    ownActivity++;
+    try {
+      return await f();
+    } finally {
+      ownActivity--;
+    }
   }
 
   static Future<void> closeWeb() => _ch.invokeMethod('closeWeb');
 
   /// 開播放器；關閉後回傳 {position, duration, next}（毫秒）
-  static Future<Map> play(Map<String, Object?> req) async => (await _ch.invokeMethod('play', req) as Map?) ?? const {};
+  static Future<Map> play(Map<String, Object?> req) async => (await _own(() => _ch.invokeMethod('play', req)) as Map?) ?? const {};
 
   static Future<List<Map>> downloads() async {
     final s = await _ch.invokeMethod('dl.list') as String;

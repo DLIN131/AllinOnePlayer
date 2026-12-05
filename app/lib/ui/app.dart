@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../core/native.dart';
@@ -28,36 +29,79 @@ class AioApp extends StatelessWidget {
       );
 }
 
-/// 開啟密碼：開 App 時、離開超過 60 秒回來時要輸入
+/// 開啟密碼：開 App 時、離開超過 60 秒回來時要輸入；電視版第一次開 App 請使用者設定密碼。
+/// 密碼畫面是蓋在最上層的頁面（不管現在開到哪一頁都蓋得住，遙控器也移不到底下的畫面），返回鍵＝離開 App。
 class Root extends StatefulWidget {
-  const Root({super.key});
+  /// 解鎖後的主畫面（測試時換成別的）
+  final Widget home;
+  const Root({super.key, this.home = const Shell()});
   @override
   State<Root> createState() => _RootState();
 }
 
 class _RootState extends State<Root> {
-  bool locked = PinLock.enabled;
+  /// 密碼畫面開著
+  bool _gate = false;
+
+  /// 解鎖（或設定完）之前不建立主畫面：不在密碼後面先載入內容，電視的焦點也從選單開始
+  late bool _started = !_needGate;
   DateTime? _hiddenAt;
   late final AppLifecycleListener _life;
+
+  static bool get _firstRun => Ui.tv && !PinLock.asked;
+  static bool get _needGate => PinLock.enabled || _firstRun;
 
   @override
   void initState() {
     super.initState();
     _life = AppLifecycleListener(
-      onHide: () => _hiddenAt = DateTime.now(),
+      // 開自己的播放器、網頁時主畫面也會被蓋住，那不算離開 App
+      onHide: () => _hiddenAt = Native.ownActivity > 0 ? null : DateTime.now(),
       onShow: () {
         final t = _hiddenAt;
         _hiddenAt = null;
-        if (PinLock.enabled && t != null && DateTime.now().difference(t).inSeconds >= 60) setState(() => locked = true);
+        if (PinLock.enabled && !_gate && t != null && DateTime.now().difference(t).inSeconds >= 60) _lock();
       },
     );
-    WidgetsBinding.instance.addPostFrameCallback((_) => _checkUpdate());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _startup());
   }
 
   @override
   void dispose() {
     _life.dispose();
     super.dispose();
+  }
+
+  Future<void> _startup() async {
+    if (PinLock.enabled) {
+      await _lock();
+    } else if (_firstRun) {
+      await _show((done) => PinFirstRun(onDone: done));
+    }
+    if (!mounted) return;
+    if (!_started) setState(() => _started = true);
+    _checkUpdate();
+  }
+
+  Future<void> _lock() => _show((done) => PinGate(onUnlocked: (_) => done()));
+
+  Future<void> _show(Widget Function(VoidCallback done) page) async {
+    if (_gate || !mounted) return;
+    _gate = true;
+    final nav = Navigator.of(context);
+    await nav.push(PageRouteBuilder<void>(
+      opaque: true,
+      transitionDuration: Duration.zero,
+      reverseTransitionDuration: Duration.zero,
+      pageBuilder: (c, _, _) => PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) SystemNavigator.pop();
+        },
+        child: page(() => Navigator.of(c).pop()),
+      ),
+    ));
+    _gate = false;
   }
 
   Future<void> _checkUpdate() async {
@@ -67,7 +111,7 @@ class _RootState extends State<Root> {
       final r = await Updater.check();
       if (r != null && mounted) {
         // 解鎖後再跳
-        while (locked && mounted) {
+        while (_gate && mounted) {
           await Future.delayed(const Duration(seconds: 1));
         }
         if (mounted) await showUpdateDialog(context, r);
@@ -76,10 +120,7 @@ class _RootState extends State<Root> {
   }
 
   @override
-  Widget build(BuildContext context) => Stack(children: [
-        const Shell(),
-        if (locked) Positioned.fill(child: PinGate(onUnlocked: () => setState(() => locked = false))),
-      ]);
+  Widget build(BuildContext context) => _started ? widget.home : const Scaffold();
 }
 
 class _Tab {

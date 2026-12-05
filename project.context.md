@@ -49,6 +49,9 @@
 - Dart：`core/sources/*.dart` 各來源；`core/model.dart` 統一資料型別（Item / Detail / Section / FilterSpec / Link…）；
   `core/store.dart` 本機資料（state.json 原子寫入 + .bak）；`core/auth.dart` 各站登入狀態；`core/comic/` CBZ 讀寫、切條還原、漫畫下載、書櫃；
   `core/playback.dart` 播放流程；`core/updater.dart` App 內更新（依檔名挑 AllinOnePlayer.apk / AllinOnePlayerTV.apk）；`core/pin_lock.dart` 開啟密碼（PBKDF2）。
+- 開啟密碼（`core/pin_lock.dart` + `ui/pages/pin_page.dart`）：4 位數 PIN＋8 位數救援碼，都只存 PBKDF2 雜湊。電視版第一次開 App 請使用者設定（可略過，`asked`）。
+  忘記密碼：輸入救援碼 → 直接設定新密碼 → 顯示新的救援碼（舊的作廢）。密碼畫面由 `Root` 推成最上層頁面（蓋得住任何頁面、遙控器移不到下面、返回鍵＝離開 App），解鎖前不建立主畫面。
+  離開超過 60 秒回來要重新輸入；開 App 自己的播放器／網頁（`Native.ownActivity`）不算離開。
 - 介面（`ui/`）：設計系統 = ui-ux-pro-max 的 Video Streaming/OTT → Dark Mode (OLED)，只做深色（設計系統標明不建議淺色）。
   token 在 `ui/theme.dart`（bg #000、card #0C0C0D、muted #181818、fg #F8FAFC、muted-fg #94A3B8、accent #E11D48、焦點外框白色）；圖示 Lucide。
   手機底部 5 分頁（首頁／來源／搜尋／收藏／我的），電視左側選單（移到就切換），電視尺寸以 960×540dp 設計。
@@ -80,6 +83,7 @@
 
 - `flutter test test/core_test.dart`：解析器、切條、CBZ、更新說明。
 - `LIVE=1 flutter test test/live_test.dart`：連真的網站測 vc / nh / wn / eh（有 Cloudflare 的站一般 HTTP 連不上，不在這裡測）。
+- `flutter test test/pin_test.dart`：開啟密碼流程（電視第一次設定、解鎖、救援碼重設、略過）；加 `SHOTS=1 FONT=… OUT=…` 會存電視密碼畫面截圖。
 - `SHOTS=1 FONT=<中文字型> OUT=<資料夾> flutter test test/shots_test.dart`：用真資料把主要畫面畫成 PNG（手機 411×891、電視 960×540）。
 - Android：`flutter build apk --flavor phone|tv --release`。
 - 電腦版：scratchpad 的 Electron 測試程式（`AIO_TEST=1`；**任何視窗都不能出現在螢幕上、全部靜音**：擋掉 show/showInactive/focus、`web-contents-created` 時 `setAudioMuted(true)`、截圖用 `capturePage(undefined, { stayHidden: true })`，userData/downloads 用暫存資料夾），用真的網站測首頁、作品頁、三站播放、四站閱讀、影片與漫畫下載。不要開打包後的 exe 測試。
@@ -91,3 +95,4 @@
 - v1.0.3（2026-11-21）：手機播放器進度條拖不動（手勢層蓋在控制列上面）→ 改放 overlay；倒退／快轉都 10 秒（Media3 預設 5／15 秒）；連點三下 1 分鐘。漫畫往回捲反覆跳動：記住每頁寬高比、最近 16 張拼好的切條圖留著（ReaderPage0）。加 vb 網站登入（手機、電視、電腦）。電腦版：被驗證視窗載入的頁面回傳最後網址（之前看不出被轉到登入頁）；格狀列表出錯後不再自動一直重試。
 - v1.0.4（2026-11-21）：保持登入。手機／電視：備份並補回關 App 時被丟掉的登入 cookie、登入頁自動勾「記住我」（vb 補 remember 欄位）、jm 可加密記住密碼並在過期時背景自動重新登入、jm／vb 定期保持登入；「我的」頁可「忘記密碼」。電腦版：登入視窗各站都自動勾「記住我」、vb 也定期保持登入。測試改成完全不顯示視窗、全部靜音。
 - v1.0.5（2026-11-21）：長按影片封面預覽（手機長按、電視按住 OK、電腦按住滑鼠）：靜音，va 播網站的預覽短片，vb／vc 播正片最低畫質並每 5 秒往後跳；收藏、紀錄頁原本的長按功能變成預覽框裡的按鈕。H1 用 Google 登入被說「瀏覽器不安全」：Google 登入頁改報 Firefox 並拿掉內嵌網頁的特徵（手機、電腦）。
+- v1.0.6（2026-12-05）：電視版第一次開 App 請使用者設定 4 位數開啟密碼（可略過）；忘記密碼用救援碼重設成新密碼；密碼畫面改成蓋在最上層（之前停在其他頁面時離開再回來看不到鎖定畫面）、電視版左右排版；看影片、開網頁回來不再被當成離開 App。
