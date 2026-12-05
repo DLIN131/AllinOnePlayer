@@ -77,6 +77,10 @@ class _HomeShelfState extends State<_HomeShelf> with AutomaticKeepAliveClientMix
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    return OffscreenFocusGuard(child: _build(context));
+  }
+
+  Widget _build(BuildContext context) {
     return FutureBuilder<List<Item>>(
       future: _f,
       builder: (c, snap) {

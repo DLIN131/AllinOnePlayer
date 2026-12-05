@@ -129,6 +129,10 @@ class _SectionGridState extends State<_SectionGrid> with AutomaticKeepAliveClien
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    return OffscreenFocusGuard(child: _build(context));
+  }
+
+  Widget _build(BuildContext context) {
     final lang = Lang.filter;
     return PagedGrid(
       key: _grid,

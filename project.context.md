@@ -56,6 +56,9 @@
   token 在 `ui/theme.dart`（bg #000、card #0C0C0D、muted #181818、fg #F8FAFC、muted-fg #94A3B8、accent #E11D48、焦點外框白色）；圖示 Lucide。
   手機底部 5 分頁（首頁／來源／搜尋／收藏／我的），電視左側選單（移到就切換），電視尺寸以 960×540dp 設計。
   `Tap` 元件 = 可點也可遙控器選（選到時白框＋放大，不改排版）。
+  電視焦點注意：遙控器找下一個焦點會掃過同一層所有可選的節點，碰到「沒排版過」的就出錯、方向鍵整個失效。所以
+  Shell 隱藏的分頁包 `ExcludeFocus`；列表裡 keep-alive 的列（首頁列、搜尋結果、來源分頁）包 `OffscreenFocusGuard`（捲到畫面外時不能選）；
+  不要用 `FocusScope.of(context).unfocus()`（電視焦點會不見）；電視的輸入框要讓上下鍵移得出去（見 `search_page.dart` 的 `_fieldKey`）。
 
 ### 電腦版（`desktop/`，Electron 33）
 
@@ -83,6 +86,7 @@
 
 - `flutter test test/core_test.dart`：解析器、切條、CBZ、更新說明。
 - `LIVE=1 flutter test test/live_test.dart`：連真的網站測 vc / nh / wn / eh（有 Cloudflare 的站一般 HTTP 連不上，不在這裡測）。
+- `flutter test test/search_tv_test.dart`：電視用遙控器搜尋、送出後方向鍵移到結果、捲過每站結果、回到選單。
 - `flutter test test/pin_test.dart`：開啟密碼流程（電視第一次設定、解鎖、救援碼重設、略過）；加 `SHOTS=1 FONT=… OUT=…` 會存電視密碼畫面截圖。
 - `SHOTS=1 FONT=<中文字型> OUT=<資料夾> flutter test test/shots_test.dart`：用真資料把主要畫面畫成 PNG（手機 411×891、電視 960×540）。
 - Android：`flutter build apk --flavor phone|tv --release`。
@@ -96,3 +100,4 @@
 - v1.0.4（2026-11-21）：保持登入。手機／電視：備份並補回關 App 時被丟掉的登入 cookie、登入頁自動勾「記住我」（vb 補 remember 欄位）、jm 可加密記住密碼並在過期時背景自動重新登入、jm／vb 定期保持登入；「我的」頁可「忘記密碼」。電腦版：登入視窗各站都自動勾「記住我」、vb 也定期保持登入。測試改成完全不顯示視窗、全部靜音。
 - v1.0.5（2026-11-21）：長按影片封面預覽（手機長按、電視按住 OK、電腦按住滑鼠）：靜音，va 播網站的預覽短片，vb／vc 播正片最低畫質並每 5 秒往後跳；收藏、紀錄頁原本的長按功能變成預覽框裡的按鈕。H1 用 Google 登入被說「瀏覽器不安全」：Google 登入頁改報 Firefox 並拿掉內嵌網頁的特徵（手機、電腦）。
 - v1.0.6（2026-12-05）：電視版第一次開 App 請使用者設定 4 位數開啟密碼（可略過）；忘記密碼用救援碼重設成新密碼；密碼畫面改成蓋在最上層（之前停在其他頁面時離開再回來看不到鎖定畫面）、電視版左右排版；看影片、開網頁回來不再被當成離開 App。
+- v1.0.7（2026-12-05）：電視版搜尋後遙控器完全沒反應：送出時把焦點整個清掉 → 改成留在輸入框；畫面外保留的列在背景載完、隱藏分頁的內容沒排版，遙控器找焦點時出錯 → 排除在外（首頁、來源分頁也有同樣問題）；搜尋框不再吃掉上下鍵。

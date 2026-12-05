@@ -156,9 +156,11 @@ class _ShellState extends State<Shell> {
 
   @override
   Widget build(BuildContext context) {
-    // 還沒點過的分頁不建立（不用一開 App 就載入全部）
+    // 還沒點過的分頁不建立（不用一開 App 就載入全部）。
+    // 看不到的分頁不能被遙控器選到：IndexedStack 不排版隱藏的分頁，裡面後來才載入的按鈕沒有大小，
+    // 遙控器找下一個焦點時碰到就出錯（方向鍵整個沒反應）
     final stack = IndexedStack(index: index, children: [
-      for (var i = 0; i < tabs.length; i++) _visited.contains(i) ? tabs[i].page : const SizedBox.shrink(),
+      for (var i = 0; i < tabs.length; i++) _visited.contains(i) ? ExcludeFocus(excluding: i != index, child: tabs[i].page) : const SizedBox.shrink(),
     ]);
     if (Ui.tv) {
       return Scaffold(

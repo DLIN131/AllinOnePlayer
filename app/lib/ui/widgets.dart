@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -21,6 +22,54 @@ void toast(BuildContext context, String msg) {
   final m = ScaffoldMessenger.maybeOf(context);
   m?.hideCurrentSnackBar();
   m?.showSnackBar(SnackBar(content: Text(msg), duration: const Duration(seconds: 3)));
+}
+
+/// 列表裡「捲到畫面外但被保留著」（keep-alive）的內容：這時候不能被遙控器選到。
+/// 畫面外的列不會重新排版，它在畫面外才載完資料的話，新的按鈕沒有大小，
+/// 遙控器找下一個焦點時一碰到就出錯（方向鍵整個沒反應）。捲回畫面上就恢復。
+class OffscreenFocusGuard extends StatefulWidget {
+  final Widget child;
+  const OffscreenFocusGuard({super.key, required this.child});
+  @override
+  State<OffscreenFocusGuard> createState() => _OffscreenFocusGuardState();
+}
+
+class _OffscreenFocusGuardState extends State<OffscreenFocusGuard> {
+  final _node = _OffscreenGuardNode();
+
+  @override
+  void dispose() {
+    _node.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Focus(focusNode: _node, child: widget.child);
+}
+
+class _OffscreenGuardNode extends FocusNode {
+  _OffscreenGuardNode() : super(debugLabel: 'offscreen-guard', canRequestFocus: false, skipTraversal: true);
+
+  bool get _keptOffscreen {
+    RenderObject? r;
+    try {
+      r = context?.findRenderObject();
+    } catch (_) {
+      return false; // 元件正在移除（debug 模式會丟錯）
+    }
+    while (r != null) {
+      final d = r.parentData;
+      if (d is KeepAliveParentDataMixin && d.keptAlive) return true;
+      r = r.parent;
+    }
+    return false;
+  }
+
+  @override
+  bool get descendantsAreFocusable => super.descendantsAreFocusable && !_keptOffscreen;
+
+  @override
+  bool get descendantsAreTraversable => super.descendantsAreTraversable && !_keptOffscreen;
 }
 
 /// 可以點、也可以用遙控器選到的區塊：選到時有白色外框和輕微放大（不改變排版大小）

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../core/model.dart';
@@ -25,6 +26,7 @@ class SearchPage extends StatefulWidget {
 
 class _SearchPageState extends State<SearchPage> {
   late final ctl = TextEditingController(text: widget.initial);
+  final _field = FocusNode(debugLabel: 'search-field');
   late Set<String> picked;
   String query = '';
   int gen = 0;
@@ -37,11 +39,49 @@ class _SearchPageState extends State<SearchPage> {
     if (widget.initial.isNotEmpty) query = widget.initial;
   }
 
+  @override
+  void dispose() {
+    ctl.dispose();
+    _field.dispose();
+    super.dispose();
+  }
+
+  /// 電視：輸入框不能吃掉遙控器的方向鍵（不然移不出去）。
+  /// 上下鍵直接移到別的地方、左右鍵到文字頭尾時移出去；按 OK 叫出鍵盤。
+  KeyEventResult _fieldKey(FocusNode _, KeyEvent e) {
+    if (!Ui.tv || !_field.hasPrimaryFocus || e is KeyUpEvent) return KeyEventResult.ignored;
+    final k = e.logicalKey;
+    final sel = ctl.selection;
+    final atStart = !sel.isValid || (sel.isCollapsed && sel.baseOffset <= 0);
+    final atEnd = !sel.isValid || (sel.isCollapsed && sel.baseOffset >= ctl.text.length);
+    final dir = switch (k) {
+      LogicalKeyboardKey.arrowUp => TraversalDirection.up,
+      LogicalKeyboardKey.arrowDown => TraversalDirection.down,
+      LogicalKeyboardKey.arrowLeft when atStart => TraversalDirection.left,
+      LogicalKeyboardKey.arrowRight when atEnd => TraversalDirection.right,
+      _ => null,
+    };
+    if (dir != null) {
+      _field.focusInDirection(dir);
+      return KeyEventResult.handled;
+    }
+    if (e is KeyDownEvent && (k == LogicalKeyboardKey.select || k == LogicalKeyboardKey.enter || k == LogicalKeyboardKey.numpadEnter)) {
+      SystemChannels.textInput.invokeMethod('TextInput.show');
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
   void _submit(String q) {
     q = q.trim();
     if (q.isEmpty) return;
     Store.instance.addSearch(q);
-    FocusScope.of(context).unfocus();
+    if (Ui.tv) {
+      // 電視：焦點留在輸入框（只收鍵盤），按下就到結果；不能整個清掉焦點，遙控器會什麼都選不到
+      SystemChannels.textInput.invokeMethod('TextInput.hide');
+    } else {
+      FocusScope.of(context).unfocus();
+    }
     // 漫畫編號 / 作品網址：只有一站時直接開作品頁
     final id = Query.parseId(q);
     if (id != null && !id.plain && id.sites.length == 1 && picked.contains(id.sites.first)) {
@@ -58,20 +98,28 @@ class _SearchPageState extends State<SearchPage> {
   Widget build(BuildContext context) {
     final field = Padding(
       padding: EdgeInsets.fromLTRB(Ui.gutter, 8, Ui.gutter, 4),
-      child: TextField(
-        controller: ctl,
-        autofocus: !Ui.tv && widget.initial.isEmpty,
-        textInputAction: TextInputAction.search,
-        style: TextStyle(fontSize: Ui.body),
-        decoration: InputDecoration(
-          hintText: widget.comicsOnly ? '書名、作者、編號（JM123、#123）或作品網址' : '片名、番號、書名、作者…',
-          prefixIcon: const Icon(LucideIcons.search),
-          suffixIcon: IconButton(icon: const Icon(LucideIcons.x), tooltip: '清除', onPressed: () => setState(() {
-                ctl.clear();
-                query = '';
-              })),
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onKeyEvent: _fieldKey,
+        child: TextField(
+          controller: ctl,
+          focusNode: _field,
+          autofocus: !Ui.tv && widget.initial.isEmpty,
+          textInputAction: TextInputAction.search,
+          style: TextStyle(fontSize: Ui.body),
+          decoration: InputDecoration(
+            hintText: widget.comicsOnly ? '書名、作者、編號（JM123、#123）或作品網址' : '片名、番號、書名、作者…',
+            prefixIcon: const Icon(LucideIcons.search),
+            suffixIcon: IconButton(icon: const Icon(LucideIcons.x), tooltip: '清除', onPressed: () => setState(() {
+                  ctl.clear();
+                  query = '';
+                })),
+          ),
+          // 電視：送出後不要自己放掉焦點（預設會，焦點就不見了）
+          onEditingComplete: Ui.tv ? () {} : null,
+          onSubmitted: _submit,
         ),
-        onSubmitted: _submit,
       ),
     );
     final chips = SizedBox(
@@ -175,6 +223,10 @@ class _SiteResultsState extends State<_SiteResults> with AutomaticKeepAliveClien
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    return OffscreenFocusGuard(child: _build(context));
+  }
+
+  Widget _build(BuildContext context) {
     final label = Sites.label(widget.site);
     void more() => push(context, ListPage(link: Link(widget.site, '$label：${widget.query}', {'q': widget.query})));
     return FutureBuilder<PageResult>(
