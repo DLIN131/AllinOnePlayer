@@ -55,7 +55,7 @@ jobs:
           cp build/app/outputs/flutter-apk/app-tv-release.apk ../AllinOnePlayerTV.apk
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: v1.0.${{ github.run_number }}
           name: AllinOnePlayer v1.0.${{ github.run_number }}
@@ -86,7 +86,7 @@ jobs:
 
       - uses: actions/setup-node@v5
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Build Windows app
         shell: pwsh
@@ -101,7 +101,7 @@ jobs:
 
       # 只加檔案，不改發布說明
       - name: Attach desktop zip
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: v1.0.${{ github.run_number }}
           files: desktop/out/AllinOnePlayer-Windows.zip
