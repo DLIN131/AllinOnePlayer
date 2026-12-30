@@ -159,10 +159,11 @@ export const vb = {
   async detail(item) {
     const d = parse(await text(K, `/watch?v=${item.id}`))
     const sources = new Map()
-    for (const s of d.querySelectorAll('video source[src]')) {
-      const src = abs(s.getAttribute('src'), base(K))
+    for (const s of d.querySelectorAll('video source')) {
+      // 網站延遲載入時真正的網址放在 data-src，src 可能是空的或佔位用的
+      const src = abs((s.getAttribute('data-src') || '').trim() || s.getAttribute('src'), base(K))
       const q = Number(s.getAttribute('size')) || Number((src.match(/(\d+)p/) || [])[1])
-      if (q && !sources.has(q)) sources.set(q, src)
+      if (q && src && !sources.has(q)) sources.set(q, src)
     }
     const qualities = [...sources.keys()].sort((a, b) => b - a)
     const tags = []

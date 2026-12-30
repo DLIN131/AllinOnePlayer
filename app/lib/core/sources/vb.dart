@@ -139,10 +139,12 @@ class VbSource extends Source {
   Future<Detail> detail(Item item) async {
     final d = await _doc('/watch?v=${item.id}');
     final sources = <int, String>{};
-    for (final s in d.querySelectorAll('video source[src]')) {
-      final src = abs(s.attributes['src'], base);
+    for (final s in d.querySelectorAll('video source')) {
+      // 網站延遲載入時真正的網址放在 data-src，src 可能是空的或佔位用的
+      final lazy = (s.attributes['data-src'] ?? '').trim();
+      final src = abs(lazy.isNotEmpty ? lazy : s.attributes['src'], base);
       final q = int.tryParse(s.attributes['size'] ?? '') ?? int.tryParse(RegExp(r'(\d+)p').firstMatch(src)?.group(1) ?? '');
-      if (q != null) sources.putIfAbsent(q, () => src);
+      if (q != null && src.isNotEmpty) sources.putIfAbsent(q, () => src);
     }
     final qualities = sources.keys.toList()..sort((a, b) => b.compareTo(a));
     final tags = <Link>[];
